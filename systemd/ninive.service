@@ -1,0 +1,7 @@
+[Unit]
+Description=Immutable OS updater service
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/client_updater.sh

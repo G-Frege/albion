@@ -1,0 +1,67 @@
+name: Build & Publish Ubuntu Immutable OS
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    env:
+      OSTREE_REPO: ${{ github.workspace }}/repo
+      BRANCH: ubuntu-immutable/noble
+      ISO_OUTPUT: ${{ github.workspace }}/iso-build
+      REMOTE_HOST: ${{ secrets.SERVER_HOST }}
+      REMOTE_USER: ${{ secrets.SERVER_USER }}
+      REMOTE_PATH: ${{ secrets.SERVER_PATH }}
+
+    steps:
+    - name: Checkout repo
+      uses: actions/checkout@v3
+
+    - name: Set up required packages
+      run: |
+        sudo apt update
+        sudo apt install -y ostree debootstrap grub-efi-amd64-bin xorriso squashfs-tools \
+          isolinux syslinux-utils rsync wget gnupg openssh-client
+
+    - name: Set up GPG key
+      env:
+        GPG_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+      run: |
+        echo "$GPG_KEY" | gpg --batch --import
+        gpg --list-keys
+
+    - name: Initialize OSTree repo
+      run: |
+        sudo rm -rf "$OSTREE_REPO"
+        sudo ostree --repo="$OSTREE_REPO" init --mode=archive-z2
+
+    - name: Build OSTree commit
+      run: |
+        sudo ostree --repo="$OSTREE_REPO" commit -b "$BRANCH" --tree=dir=rootfs
+
+    - name: Sign OSTree commit
+      run: |
+        LATEST=$(sudo ostree --repo="$OSTREE_REPO" rev-parse "$BRANCH")
+        gpg --batch --yes --detach-sign -u builder@immutable.local -o "$OSTREE_REPO/refs/heads/$BRANCH.sig" < <(echo "$LATEST")
+
+    - name: Build ISO
+      run: |
+        chmod +x scripts/build_iso.sh
+        sudo scripts/build_iso.sh
+
+    - name: Publish to server
+      uses: appleboy/scp-action@v0.1.3
+      with:
+        host: ${{ secrets.SERVER_HOST }}
+        username: ${{ secrets.SERVER_USER }}
+        key: ${{ secrets.SERVER_SSH_KEY }}
+        port: 22
+        source: |
+          iso-build/*.iso
+          repo/
+        target: ${{ secrets.SERVER_PATH }}

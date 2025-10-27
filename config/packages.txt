@@ -1,0 +1,9 @@
+systemd
+bash
+vim
+flatpak
+curl
+wget
+openssh-server
+systemd-sysext
+ca-certificates
